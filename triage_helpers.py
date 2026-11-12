@@ -32,7 +32,8 @@ HOSPITALS_BY_CITY = {
 
 def find_nearby_clinics(location: str) -> str:
     """Return known hospitals for a city, with a safe fallback for other areas."""
-    normalized_location = location.strip().casefold()
+    location = str(location or "").strip()
+    normalized_location = location.casefold()
     for city, hospitals in HOSPITALS_BY_CITY.items():
         if city in normalized_location:
             return f"Here are some major hospitals in {city.title()}:\n{hospitals}"
@@ -48,7 +49,7 @@ def extract_message_parts(message) -> list[str]:
     """Extract non-empty text and uploaded file paths from Gradio input."""
     if isinstance(message, dict):
         parts = [message.get("text", "")]
-        files = message.get("files", [])
+        files = message.get("files") or []
     else:
         parts = [message]
         files = []
