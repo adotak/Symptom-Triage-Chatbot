@@ -1,5 +1,36 @@
 """Pure helpers used by the MediGuide interfaces."""
 
+import re
+
+UNAVAILABLE = (
+    "MediGuide is temporarily unavailable. Please contact a healthcare "
+    "professional or your nearest hospital directly."
+)
+
+# Signs that need a hospital now, in English, Urdu and Roman Urdu. This check runs without the AI, so it
+# still works when the AI is offline or wrong. It is a safety net, not a complete list.
+RED_FLAGS = re.compile(
+    r"chest (?:pain|pressure|tightness)|pain in (?:my |the )?chest"
+    r"|(?:can(?:'|no)?t|cannot|unable to|difficulty|trouble|hard to) breath|short(?:ness)? of breath"
+    r"|unconscious|passed out|not waking|won't wake|seizure|convulsion"
+    r"|(?:severe|heavy|won't stop|can't stop|non-?stop) bleeding|bleeding (?:heavily|a lot)"
+    r"|(?:vomit|cough)(?:ing|ed)? (?:up )?blood"
+    r"|face (?:is )?droop|slurred speech|(?:one side|arm|leg).{0,20}(?:numb|paralys|paralyz)"
+    r"|snake ?bite|bitten by a snake|poison(?:ed|ing)|swallowed (?:bleach|acid|poison)|overdose"
+    r"|suicid|kill (?:myself|himself|herself)"
+    r"|s(?:ee|i)n[ae]y? (?:me(?:in|n)?|mai?n) d[au]r[a]?d|saa?ns (?:nahi|nahin|lene|rukk?)|behosh"
+    r"|سینے میں درد|سانس (?:نہیں|لینے|رک)|بے ?ہوش|سانپ|زہر|دورہ پڑ|خون (?:کی الٹی|نہیں رک|بہت بہ)|خودکشی",
+    re.IGNORECASE,
+)
+# Only a denial right before the symptom counts ("no chest pain"), so doubt always leads to a warning.
+NEGATED = re.compile(
+    r"(?:\bno|\bnot|\bnever|n't|\bwithout|\bdenies)\s+(?:(?:any|having|have|had|got|more|a)\s+){0,2}$", re.IGNORECASE
+)
+EMERGENCY_NOTICE = (
+    "🔴 **This can be an emergency. Go to the nearest hospital now, or call Rescue 1122 or Edhi 115.** "
+    "Don't wait for a reply here.\n\n"
+    "🔴 **یہ ایمرجنسی ہو سکتی ہے۔ فوراً قریبی ہسپتال جائیں یا ریسکیو 1122 یا ایدھی 115 پر کال کریں۔**"
+)
 
 HOSPITALS_BY_CITY = {
     "karachi": (
@@ -8,9 +39,9 @@ HOSPITALS_BY_CITY = {
         "3. Jinnah Postgraduate Medical Centre (JPMC)"
     ),
     "lahore": (
-        "1. Shaukat Khanum Memorial Cancer Hospital\n"
-        "2. Mayo Hospital\n"
-        "3. Doctors Hospital & Medical Center"
+        "1. Mayo Hospital\n"
+        "2. Jinnah Hospital\n"
+        "3. Services Hospital"
     ),
     "islamabad": (
         "1. Shifa International Hospital\n"
@@ -45,20 +76,26 @@ def find_nearby_clinics(location: str) -> str:
     )
 
 
-def extract_message_parts(message) -> list[str]:
-    """Extract non-empty text and uploaded file paths from Gradio input."""
-    if isinstance(message, dict):
-        parts = [message.get("text", "")]
-        files = message.get("files") or []
-    else:
-        parts = [message]
-        files = []
+def emergency_notice(text) -> str:
+    """Return an emergency notice if the text mentions a red-flag symptom, else an empty string."""
+    text = str(text or "").replace("’", "'")
+    for match in RED_FLAGS.finditer(text):
+        if not NEGATED.search(text[: match.start()]):
+            return EMERGENCY_NOTICE
+    return ""
 
-    for uploaded_file in files:
+
+def split_message(message) -> tuple[str, list[str]]:
+    """Split Gradio input into its text and the paths of any uploaded files."""
+    if not isinstance(message, dict):
+        return str(message or "").strip(), []
+
+    paths = []
+    for uploaded_file in message.get("files") or []:
         if isinstance(uploaded_file, dict):
             uploaded_file = uploaded_file.get("path") or uploaded_file.get("name")
         elif hasattr(uploaded_file, "path"):
             uploaded_file = uploaded_file.path
-        parts.append(uploaded_file)
-
-    return [str(part).strip() for part in parts if part and str(part).strip()]
+        if uploaded_file and str(uploaded_file).strip():
+            paths.append(str(uploaded_file).strip())
+    return str(message.get("text") or "").strip(), paths

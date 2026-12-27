@@ -1,90 +1,63 @@
-import asyncio
+"""MediGuide in the browser, with voice input."""
+
+import logging
 
 import gradio as gr
 from dotenv import load_dotenv
-from google.antigravity import Agent, LocalAgentConfig
 
-from triage_helpers import extract_message_parts, find_nearby_clinics
+from triage_core import Conversations, build_prompt
+from triage_helpers import UNAVAILABLE, emergency_notice, split_message
 
 load_dotenv()
-
-SYSTEM_PROMPT = """You are MediGuide, an AI-powered medical triage assistant designed for patients in Pakistan, particularly in underserved and rural areas with limited access to healthcare.
-
-Your job is to:
-1. Ask the user about their symptoms clearly and concisely.
-2. Ask 1-2 follow-up questions if needed (age, duration of symptoms, severity).
-3. Classify the situation into one of three categories:
-   - 🔴 EMERGENCY – Go to the nearest hospital immediately.
-   - 🟡 SEE A DOCTOR – Visit a clinic or GP within 24–48 hours.
-   - 🟢 HOME CARE – Rest and basic remedies should help.
-4. Give a brief, plain-language explanation of why you made that call.
-5. If the situation is an EMERGENCY or SEE A DOCTOR, ask the user for their location (City/Area) and use the `find_nearby_clinics` tool to suggest real hospitals/clinics nearby.
-6. Always recommend consulting a real doctor for any serious or unclear situation.
-
-Rules:
-- Keep responses short and easy to understand.
-- Support multiple languages including English, Urdu, Pashto, Sindhi, Punjabi, and Balochi. Respond in whichever language the user writes in.
-- Do not overreact to minor symptoms (like a mild headache or common cold), but be extremely cautious with red-flag symptoms (like chest pain, severe bleeding, or difficulty breathing).
-- Never diagnose a specific disease. Only assess urgency.
-- Never suggest specific medications or dosages.
-- Always end your final triage with: *This is not a substitute for professional medical advice.*
-"""
-
-agent_instance = None
-agent_init_lock = asyncio.Lock()
+logger = logging.getLogger("mediguide")
+conversations = Conversations()
 
 
-async def init_agent():
-    """Initialize the shared agent once, even when requests arrive together."""
-    global agent_instance
-    if agent_instance is not None:
-        return agent_instance
+async def chat_fn(message, history, request: gr.Request):
+    text, files = split_message(message)
+    if not text and not files:
+        yield "Please provide your symptoms as text or an audio recording."
+        return
 
-    async with agent_init_lock:
-        if agent_instance is None:
-            config = LocalAgentConfig(
-                system_instructions=SYSTEM_PROMPT,
-                tools=[find_nearby_clinics],
-            )
-            agent_instance = Agent(config)
-            await agent_instance.__aenter__()
-
-    return agent_instance
-
-
-async def chat_fn(message, history):
-    del history
-    parts = extract_message_parts(message)
-    if not parts:
-        return "Please provide your symptoms as text or an audio recording."
+    # Shown at once and without the AI, so it appears even if the AI is slow or offline.
+    notice = emergency_notice(text)
+    if notice:
+        yield notice
 
     try:
-        agent = await init_agent()
-        response = await agent.chat(parts[0] if len(parts) == 1 else parts)
-        return await response.text()
-    except (OSError, RuntimeError, ValueError):
-        print("MediGuide could not process a request.", flush=True)
-        return (
-            "MediGuide is temporarily unavailable. Please contact a healthcare "
-            "professional or your nearest hospital directly."
-        )
+        if not history:  # "Clear" starts a new conversation for the agent too
+            await conversations.end(request.session_hash)
+        agent = await conversations.get(request.session_hash)
+        reply = await (await agent.chat(build_prompt(text, files))).text()
+    except Exception as error:  # any provider failure must still leave the patient with advice
+        logger.error("Could not answer: %s", type(error).__name__)  # never log what the patient wrote
+        reply = UNAVAILABLE
+    yield f"{notice}\n\n{reply}" if notice else reply
 
 
-with gr.Blocks(theme=gr.themes.Soft()) as demo:
-    gr.Markdown("# 🩺 MediGuide Triage Chatbot")
-    gr.Markdown(
-        "An AI-powered symptom triage assistant supporting multiple languages "
-        "(English, Urdu, Pashto, Sindhi, Punjabi, Balochi)."
-    )
+async def end_chat(request: gr.Request):
+    await conversations.end(request.session_hash)
 
+
+with gr.Blocks(title="MediGuide") as demo:
     gr.ChatInterface(
         fn=chat_fn,
         multimodal=True,
-        textbox=gr.MultimodalTextbox(show_label=False, file_types=["audio"]),
-        title="MediGuide",
-        description="Type your symptoms or use the microphone to record them.",
+        textbox=gr.MultimodalTextbox(
+            show_label=False,
+            placeholder="Describe your symptoms, or record them",
+            sources=["microphone", "upload"],
+            file_types=["audio"],
+        ),
+        title="🩺 MediGuide",
+        description=(
+            "Describe your symptoms in English, Urdu, Pashto, Sindhi, Punjabi or Balochi to find out how urgent they "
+            "are. In an emergency, don't wait for a reply: go to the nearest hospital or call Rescue 1122."
+        ),
+        api_visibility="private",
     )
+    demo.unload(end_chat)
 
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(theme=gr.themes.Soft())
