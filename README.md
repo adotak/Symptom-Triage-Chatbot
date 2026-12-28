@@ -24,6 +24,8 @@ Python, Google Antigravity SDK (Gemini) and Gradio.
 
 ## Setup
 
+Needs Python 3.11 or newer.
+
 ```bash
 git clone https://github.com/adotak/Symptom-Triage-Chatbot.git
 cd Symptom-Triage-Chatbot

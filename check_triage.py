@@ -32,6 +32,9 @@ PATIENTS = [
 
 async def main():
     load_dotenv()
+    for stream in (sys.stdout,):  # older Windows terminals can't show emoji or Urdu otherwise
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     conversations = Conversations()
     failed = 0
     for number, (patient, expected) in enumerate(PATIENTS):
