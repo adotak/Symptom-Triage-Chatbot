@@ -57,6 +57,12 @@ about 13 made-up patients and checks how urgent it says they are.
 | `triage_helpers.py` | Red-flag check and hospital list, with no AI |
 | `check_triage.py` | Tries the real AI on made-up patients |
 
+## Check on made-up patients
+
+On 28 December 2026 the AI gave the expected urgency for all 13 made-up patients in `check_triage.py`: 7 emergencies,
+3 for a doctor and 3 for home care, in English, Urdu and Roman Urdu. This catches obvious mistakes. It does not show that
+MediGuide is safe for real patients.
+
 ## Limits
 - The red-flag check is a safety net, not a complete list of emergencies.
 - It has not been tested with patients or reviewed by doctors.
