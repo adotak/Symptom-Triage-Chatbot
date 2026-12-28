@@ -4,14 +4,16 @@ import asyncio
 
 from dotenv import load_dotenv
 
-from triage_core import make_agent
+from triage_core import Conversations
 from triage_helpers import UNAVAILABLE, emergency_notice
 
 
 async def main():
     load_dotenv()
-    async with make_agent() as agent:
-        print("MediGuide – Type your symptoms. Type 'quit' to exit.\n")
+    conversations = Conversations()
+    history = []
+    print("MediGuide – Type your symptoms. Type 'quit' to exit.\n")
+    try:
         while True:
             try:
                 user_input = input("You: ").strip()
@@ -26,10 +28,13 @@ async def main():
             if notice:
                 print(f"\n{notice}")
             try:
-                reply = await (await agent.chat(user_input)).text()
+                reply = await conversations.reply("terminal", user_input, history=history)
             except Exception:
                 reply = UNAVAILABLE
+            history += [{"role": "user", "content": user_input}, {"role": "assistant", "content": reply}]
             print(f"\nMediGuide: {reply}\n")
+    finally:
+        await conversations.end("terminal")
 
 
 if __name__ == "__main__":

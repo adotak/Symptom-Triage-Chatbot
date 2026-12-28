@@ -36,6 +36,8 @@ Create a `.env` file with a free key from [Google AI Studio](https://aistudio.go
 GEMINI_API_KEY=your_gemini_api_key_here
 ```
 
+It uses Gemini 3.5 Flash-Lite (set `GEMINI_MODEL` to change it) and moves to a second model when that one is busy.
+
 Then run one of:
 
 ```bash
@@ -43,13 +45,15 @@ python triage_web.py    # web version, with voice input
 python triage.py        # terminal version
 ```
 
-Run the tests with `python -m unittest`. They don't need an API key.
+Run the tests with `python -m unittest`. They don't need an API key. `python check_triage.py` does: it asks the real AI
+about 13 made-up patients and checks how urgent it says they are.
 
 | File | Contents |
 |---|---|
 | `triage_web.py`, `triage.py` | The web and terminal versions |
 | `triage_core.py` | The agent, its limits and one conversation per visitor |
 | `triage_helpers.py` | Red-flag check and hospital list, with no AI |
+| `check_triage.py` | Tries the real AI on made-up patients |
 
 ## Limits
 - The red-flag check is a safety net, not a complete list of emergencies.

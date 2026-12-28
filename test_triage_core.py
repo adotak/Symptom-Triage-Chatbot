@@ -7,7 +7,8 @@ import triage_web
 
 
 class FakeAgent:
-    def __init__(self):
+    def __init__(self, model=None):
+        self.model = model
         self.heard = []
         self.closed = False
 
@@ -59,13 +60,32 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(first.closed)
 
     async def test_emergency_advice_survives_an_ai_outage(self):
-        def broken():
+        def broken(model):
             raise ConnectionError("offline")
 
         triage_web.conversations = triage_core.Conversations(broken)
         reply = await last_reply("chest pain", [], "a")
         self.assertIn("1122", reply)
         self.assertIn("temporarily unavailable", reply)
+
+
+    async def test_backup_model_takes_over_and_knows_the_chat(self):
+        class Busy(FakeAgent):
+            async def chat(self, prompt):
+                if self.model is None:
+                    raise ConnectionError("503")
+                return await super().chat(prompt)
+
+        triage_web.conversations = triage_core.Conversations(Busy)
+        history = [
+            {"role": "user", "content": [{"type": "text", "text": "I have a fever"}]},
+            {"role": "assistant", "content": "For how long?"},
+        ]
+        self.assertEqual(await last_reply("three days", history, "a"), "heard 1")
+        agent = await triage_web.conversations.get("a")
+        self.assertEqual(agent.model, triage_core.BACKUP_MODEL)
+        self.assertIn("Patient: I have a fever\nMediGuide: For how long?", agent.heard[0][0])
+        self.assertEqual(agent.heard[0][1], "three days")
 
 
 class AgentLimitsTests(unittest.TestCase):

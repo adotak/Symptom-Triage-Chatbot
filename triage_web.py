@@ -5,7 +5,7 @@ import logging
 import gradio as gr
 from dotenv import load_dotenv
 
-from triage_core import Conversations, build_prompt
+from triage_core import Conversations
 from triage_helpers import UNAVAILABLE, emergency_notice, split_message
 
 load_dotenv()
@@ -27,8 +27,7 @@ async def chat_fn(message, history, request: gr.Request):
     try:
         if not history:  # "Clear" starts a new conversation for the agent too
             await conversations.end(request.session_hash)
-        agent = await conversations.get(request.session_hash)
-        reply = await (await agent.chat(build_prompt(text, files))).text()
+        reply = await conversations.reply(request.session_hash, text, files, history)
     except Exception as error:  # any provider failure must still leave the patient with advice
         logger.error("Could not answer: %s", type(error).__name__)  # never log what the patient wrote
         reply = UNAVAILABLE
